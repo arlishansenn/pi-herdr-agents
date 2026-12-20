@@ -18,13 +18,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/casualjim/pi-mimir.git",
-    "directory": "packages/pi-herdr-agents"
+    "url": "git+https://github.com/arlishansenn/pi-herdr-agents.git"
   },
   "bugs": {
-    "url": "https://github.com/casualjim/pi-mimir/issues"
+    "url": "https://github.com/arlishansenn/pi-herdr-agents/issues"
   },
-  "homepage": "https://github.com/casualjim/pi-mimir/tree/main/packages/pi-herdr-agents#readme",
+  "homepage": "https://github.com/arlishansenn/pi-herdr-agents#readme",
   "publishConfig": {
     "access": "public"
   },

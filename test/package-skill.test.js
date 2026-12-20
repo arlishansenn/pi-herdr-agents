@@ -60,17 +60,17 @@ describe("production package manifest", () => {
 		assert.match(manifest.version, /^\d+\.\d+\.\d+(-[\w.]+)?$/);
 		assert.equal(manifest.license, "MIT");
 		assert.equal(manifest.publishConfig?.access, "public");
-		assert.equal(
-			manifest.repository?.url,
-			"git+https://github.com/casualjim/pi-mimir.git",
-		);
+		assert.deepEqual(manifest.repository, {
+			type: "git",
+			url: "git+https://github.com/arlishansenn/pi-herdr-agents.git",
+		});
 		assert.equal(
 			manifest.bugs?.url,
-			"https://github.com/casualjim/pi-mimir/issues",
+			"https://github.com/arlishansenn/pi-herdr-agents/issues",
 		);
 		assert.equal(
 			manifest.homepage,
-			"https://github.com/casualjim/pi-mimir/tree/main/packages/pi-herdr-agents#readme",
+			"https://github.com/arlishansenn/pi-herdr-agents#readme",
 		);
 		assert.equal(manifest.author?.name, "Giuseppe Rodriguez");
 		assert.equal(manifest.author?.url, "https://github.com/giuseppecrj");
