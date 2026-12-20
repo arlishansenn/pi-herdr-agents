@@ -59,6 +59,7 @@ import {
 import {
 	loadModelConfig,
 	resolveModelDefault,
+	resolveThinkingDefault,
 	writeTaskModelConfig,
 	TASK_CATEGORIES,
 	TASK_CATEGORY_DESCRIPTIONS,
@@ -2531,7 +2532,11 @@ async function launchSubagent(
 			{ model: params.model, thinking: params.thinking },
 			{
 				model: resolveModelDefault(params.agent, agentDefs?.model, modelConfig),
-				thinking: agentDefs?.thinking,
+				thinking: resolveThinkingDefault(
+					params.agent,
+					agentDefs?.thinking,
+					modelConfig,
+				),
 			},
 			{
 				provider: ctx.model.provider,
@@ -2640,7 +2645,11 @@ function resolveSubagentRuntimePlans(
 		{ model: params.model, thinking: params.thinking },
 		{
 			model: resolveModelDefault(params.agent, agentDefs?.model, modelConfig),
-			thinking: agentDefs?.thinking,
+			thinking: resolveThinkingDefault(
+				params.agent,
+				agentDefs?.thinking,
+				modelConfig,
+			),
 		},
 		{
 			provider: ctx.model.provider,

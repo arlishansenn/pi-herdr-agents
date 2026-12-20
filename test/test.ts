@@ -77,6 +77,7 @@ import {
 	loadModelConfig,
 	parseModelConfig,
 	resolveModelDefault,
+	resolveThinkingDefault,
 	writeTaskModelConfig,
 } from "../pi-extension/subagents/model-config.ts";
 import {
@@ -1948,10 +1949,11 @@ describe("shared subagent configuration path", () => {
 		}
 	});
 
-	it("keeps the packaged example strict JSON without task preferences", () => {
+	it("keeps the packaged example strict JSON without placeholder agent or task entries", () => {
 		const example = JSON.parse(
 			readFileSync(getSubagentsConfigExamplePath(), "utf8"),
 		);
+		assert.deepEqual(example.models.agents, {});
 		assert.equal(example.models.tasks, undefined);
 	});
 
@@ -2158,6 +2160,125 @@ describe("model configuration", () => {
 			join(createTestDir(), "missing-config.json"),
 		);
 		assert.deepEqual(config, { agents: {} });
+	});
+
+	it("normalizes model and thinking defaults independently", () => {
+		const agents = { scout: " fake/a ", worker: { model: " fake/b, fake/c " } };
+		const models = { scout: "fake/a", worker: "fake/b, fake/c" };
+		assert.deepEqual(parseModelConfig({ models: { agents } }), {
+			agents: models,
+		});
+		const config = parseModelConfig({
+			models: {
+				default: "fake/default",
+				agents: {
+					...agents,
+					worker: { ...agents.worker, thinking: " low " },
+					reviewer: { thinking: " medium " },
+				},
+			},
+		});
+		assert.deepEqual(config.agents, models);
+		assert.deepEqual(config.agentThinking, {
+			worker: "low",
+			reviewer: "medium",
+		});
+		assert.equal(
+			resolveModelDefault("reviewer", undefined, config),
+			"fake/default",
+		);
+		assert.equal(resolveThinkingDefault("reviewer", "off", config), "off");
+		assert.equal(
+			resolveThinkingDefault("reviewer", undefined, config),
+			"medium",
+		);
+		assert.equal(resolveThinkingDefault("scout", undefined, config), undefined);
+		assert.equal(
+			resolveThinkingDefault(undefined, undefined, config),
+			undefined,
+		);
+	});
+
+	it("rejects malformed agent defaults at their config path", () => {
+		for (const entry of [null, 123, [], " "]) {
+			assert.throws(
+				() => parseModelConfig({ models: { agents: { worker: entry } } }),
+				/models\.agents\.worker.*non-empty string/,
+			);
+		}
+		for (const thinking of ["ultra", 123, true, null, " "]) {
+			assert.throws(
+				() =>
+					parseModelConfig({ models: { agents: { worker: { thinking } } } }),
+				/models\.agents\.worker\.thinking.*off, minimal, low, medium, high, xhigh, max/,
+			);
+		}
+		for (const model of [" ", null, 123]) {
+			assert.throws(
+				() => parseModelConfig({ models: { agents: { worker: { model } } } }),
+				/models\.agents\.worker\.model.*non-empty string/,
+			);
+		}
+		assert.throws(
+			() => parseModelConfig({ models: { agents: { worker: {} } } }),
+			/models\.agents\.worker.*model.*thinking/,
+		);
+		assert.throws(
+			() =>
+				parseModelConfig({
+					models: { agents: { worker: { model: "fake/a", foo: 1 } } },
+				}),
+			/models\.agents\.worker.*unsupported.*foo/,
+		);
+		assert.throws(
+			() =>
+				parseModelConfig({
+					models: { agents: { worker: { model: " task:coding " } } },
+				}),
+			/models\.agents\.worker\.model.*task:/,
+		);
+	});
+
+	it("uses only own thinking defaults for reserved agent names", () => {
+		for (const name of ["constructor", "__proto__", "toString"]) {
+			const config = parseModelConfig({
+				models: { agents: { [name]: { thinking: "high" } } },
+			});
+			assert.deepEqual(config.agentThinking, { [name]: "high" });
+			assert.equal(resolveThinkingDefault(name, undefined, config), "high");
+			assert.equal(
+				resolveThinkingDefault(name, undefined, {
+					agents: {},
+					agentThinking: {},
+				}),
+				undefined,
+			);
+		}
+	});
+
+	it("preserves agent objects when writing task preferences", () => {
+		withTempDir((dir) => {
+			const path = join(dir, "config.json");
+			const agents = {
+				worker: { model: " fake/a ", thinking: " high " },
+				scout: { thinking: "low" },
+			};
+			writeFileSync(path, JSON.stringify({ models: { agents } }));
+			writeTaskModelConfig(
+				path,
+				getSubagentsConfigExamplePath(),
+				{ coding: ["fake/a"] },
+				{ generatedAt: "2026-09-17T00:00:00Z", method: "research" },
+				(candidate) => candidate === "fake/a",
+			);
+			assert.deepEqual(
+				JSON.parse(readFileSync(path, "utf8")).models.agents,
+				agents,
+			);
+			const config = loadModelConfig(path);
+			assert.deepEqual(config.agents, { worker: "fake/a" });
+			assert.deepEqual(config.agentThinking, { worker: "high", scout: "low" });
+		});
 	});
 
 	it("resolves frontmatter, per-agent, global, and parent fallback precedence", () => {

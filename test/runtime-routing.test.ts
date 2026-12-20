@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+	parseModelConfig,
+	resolveThinkingDefault,
+} from "../pi-extension/subagents/model-config.ts";
+import {
 	RuntimeResolutionError,
 	buildAuthenticatedModelCatalog,
 	getAuthenticatedTaskPreferences,
@@ -74,6 +78,64 @@ function resolve(request: RuntimeRequest = {}, defaults: RuntimeRequest = {}) {
 }
 
 describe("runtime routing", () => {
+	it("applies request, frontmatter, config and parent thinking in order", () => {
+		const config = parseModelConfig({
+			models: { agents: { worker: { thinking: "low" } } },
+		});
+		for (const [name, request, frontmatter, expected, source] of [
+			["worker", "high", "off", "high", "request"],
+			["worker", undefined, "off", "off", "agent"],
+			["worker", undefined, undefined, "low", "agent"],
+			["other", undefined, undefined, "medium", "parent"],
+		] as const) {
+			const defaults = {
+				thinking: resolveThinkingDefault(name, frontmatter, config),
+			};
+			const single = resolve({ thinking: request }, defaults);
+			assert.equal(single.modelSource, "parent");
+			const plans = resolveRuntimePlans(
+				{ model: "fake/parent,other/fast", thinking: request },
+				defaults,
+				parent,
+				registry(),
+			);
+			assert.equal(plans.length, 2);
+			for (const plan of [single, ...plans]) {
+				assert.equal(plan.thinking, expected);
+				assert.equal(plan.thinkingSource, source);
+			}
+		}
+	});
+
+	it("rejects unsupported configured thinking even on a fallback", () => {
+		const config = parseModelConfig({
+			models: { agents: { worker: { thinking: "high" } } },
+		});
+		const defaults = {
+			thinking: resolveThinkingDefault("worker", undefined, config),
+		};
+		const models = registry([
+			model("fake", "parent"),
+			model("other", "plain", { reasoning: false }),
+		]);
+		const error = /thinking "high" is not supported.*supported: off/;
+		assert.throws(
+			() =>
+				resolveRuntimePlan({ model: "other/plain" }, defaults, parent, models),
+			error,
+		);
+		assert.throws(
+			() =>
+				resolveRuntimePlans(
+					{ model: "fake/parent,other/plain" },
+					defaults,
+					parent,
+					models,
+				),
+			error,
+		);
+	});
+
 	it("inherits the parent model and thinking when no override is requested", () => {
 		assert.deepEqual(resolve(), {
 			provider: "fake",

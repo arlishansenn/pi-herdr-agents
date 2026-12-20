@@ -1,7 +1,12 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getSubagentsConfigPath } from "./config-path.ts";
-import { isPlainObject, isString } from "./type-guards.ts";
+import {
+	THINKING_LEVELS,
+	isThinkingLevel,
+	type ThinkingLevel,
+} from "./runtime-routing.ts";
+import { isPlainObject, isRecord, isString } from "./type-guards.ts";
 
 export const TASK_CATEGORIES = [
 	"coding",
@@ -29,6 +34,7 @@ export interface TaskPreferencesMeta {
 export interface ModelConfig {
 	default?: string;
 	agents: Record<string, string>;
+	agentThinking?: Record<string, ThinkingLevel>;
 	tasks?: TaskPreferences;
 	tasksMeta?: TaskPreferencesMeta;
 }
@@ -164,32 +170,87 @@ export function parseModelConfig(
 		rejectTaskReference(trimmedDefault, "models.default", source);
 	}
 	const agents: Record<string, string> = {};
+	const agentThinking: Record<string, ThinkingLevel> = {};
 	if (models.agents != null) {
 		if (!isPlainObject(models.agents))
 			invalidModelConfig(source, "models.agents must be an object");
-		for (const [agent, model] of Object.entries(models.agents)) {
-			if (!isString(model) || model.trim() === "")
+		for (const [agent, value] of Object.entries(models.agents)) {
+			const field = `models.agents.${agent}`;
+			const entry = isString(value) ? { model: value } : value;
+			if (!isRecord(entry))
 				invalidModelConfig(
 					source,
-					`models.agents.${agent} must be a non-empty string`,
+					`${field} must be a non-empty string or an object`,
 				);
-			const trimmed = model.trim();
-			rejectTaskReference(trimmed, `models.agents.${agent}`, source);
-			Object.defineProperty(agents, agent, {
-				value: trimmed,
-				enumerable: true,
-				writable: true,
-				configurable: true,
-			});
+			const keys = Object.keys(entry);
+			const unsupported = keys.filter(
+				(key) => key !== "model" && key !== "thinking",
+			);
+			if (unsupported.length > 0)
+				invalidModelConfig(
+					source,
+					`${field} has unsupported key(s): ${unsupported.join(", ")}`,
+				);
+			if (keys.length === 0)
+				invalidModelConfig(source, `${field} must specify model or thinking`);
+			if (Object.hasOwn(entry, "model")) {
+				const modelField = isString(value) ? field : `${field}.model`;
+				if (!isString(entry.model) || entry.model.trim() === "")
+					invalidModelConfig(
+						source,
+						`${modelField} must be a non-empty string`,
+					);
+				const trimmed = entry.model.trim();
+				rejectTaskReference(trimmed, modelField, source);
+				Object.defineProperty(agents, agent, {
+					value: trimmed,
+					enumerable: true,
+					writable: true,
+					configurable: true,
+				});
+			}
+			if (Object.hasOwn(entry, "thinking")) {
+				const thinking = isString(entry.thinking)
+					? entry.thinking.trim()
+					: undefined;
+				if (!thinking || !isThinkingLevel(thinking))
+					invalidModelConfig(
+						source,
+						`${field}.thinking must be one of: ${THINKING_LEVELS.join(", ")}`,
+					);
+				Object.defineProperty(agentThinking, agent, {
+					value: thinking,
+					enumerable: true,
+					writable: true,
+					configurable: true,
+				});
+			}
 		}
 	}
 	const tasks = parseTasks(models.tasks, source);
 	const tasksMeta = parseTasksMeta(models.tasksMeta, source);
 	const config: ModelConfig = { agents };
+	if (Object.keys(agentThinking).length > 0)
+		config.agentThinking = agentThinking;
 	if (defaultModel) config.default = defaultModel;
 	if (tasks) config.tasks = tasks;
 	if (tasksMeta) config.tasksMeta = tasksMeta;
 	return config;
+}
+
+export function resolveThinkingDefault(
+	agentName: string | undefined,
+	agentThinking: ThinkingLevel | undefined,
+	config: ModelConfig,
+): ThinkingLevel | undefined {
+	if (agentThinking !== undefined) return agentThinking;
+	if (
+		agentName &&
+		config.agentThinking &&
+		Object.hasOwn(config.agentThinking, agentName)
+	)
+		return config.agentThinking[agentName];
+	return undefined;
 }
 
 export function resolveModelDefault(
