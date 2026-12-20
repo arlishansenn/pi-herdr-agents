@@ -508,7 +508,32 @@ Run `/reload` after changing role, model, or pane settings.
 
 `models.default` sets the model for subagents that do not specify a model.
 `models.agents` sets per-agent defaults, keyed by the agent name passed to
-`subagent({ agent: ... })`. Explicit `model` tool arguments take precedence,
+`subagent({ agent: ... })`. Each `models.agents.<name>` accepts a model string
+or an object with `model`, `thinking`, or both. No other keys are allowed:
+
+```json
+{
+  "models": {
+    "agents": {
+      "scout": "provider/fast-model",
+      "worker": { "model": "provider/coding-model", "thinking": "medium" },
+      "reviewer": { "thinking": "high" }
+    }
+  }
+}
+```
+
+A thinking-only entry such as `"reviewer": { "thinking": "high" }` leaves model
+selection unchanged (`models.default` or the parent model).
+
+Thinking precedence, highest first: explicit `subagent` tool `thinking`, agent
+`.md` frontmatter `thinking`, `models.agents.<name>.thinking` in `config.json`,
+then the parent session level. Valid levels are `off`, `minimal`, `low`, `medium`,
+`high`, `xhigh`, and `max`. Like frontmatter, a configured level reports
+`thinkingSource: "agent"` and must be supported by every resolved model,
+including fallbacks. An unsupported level fails validation before launch.
+
+Explicit `model` tool arguments take precedence,
 followed by agent frontmatter, per-agent config, the global default, and finally
 the parent model. Model values must be exact authenticated `provider/model-id`
 references. A value can contain an ordered comma-separated fallback list, for
@@ -577,7 +602,7 @@ subagent({
 | `persistent`           | boolean | `false`        | Keep one specialist session alive for sequential tasks; follow-ups use `subagent_send` only       |
 | `interactive`          | boolean | derived        | Mark this spawn as interactive (don't wake the parent on stall/recovery). Defaults to the agent's `interactive` frontmatter, otherwise the inverse of `auto-exit`. |
 | `model`                | string  | configured or parent | Exact authenticated `provider/model-id`, ordered fallback list, or whole-value `task:<category>` (coding, review, recon, qa, architecture, docs). Task routing is tool-only; worktrees use its first authenticated candidate. Resolution is tool argument → agent frontmatter → per-agent config → global config → parent |
-| `thinking`             | string  | parent level   | Pick the model tier first, then set thinking within that model's range: minimal/low for bounded mechanical work, medium for ordinary implementation or review, high+ for architecture, security, or hard diagnosis. Omitting still inherits the parent level; this is a discouraged fallback for orchestrated children. |
+| `thinking`             | string  | agent or parent | Pick the model tier first, then set thinking within that model's range: minimal/low for bounded mechanical work, medium for ordinary implementation or review, high+ for architecture, security, or hard diagnosis. Omitting uses frontmatter, then per-agent config, then the parent level. |
 | `systemPrompt`         | string  | —              | Role/system-prompt text for a bare spawn; named agents keep their definition body                  |
 | `skills`               | string  | —              | Comma-separated skill names                                                                       |
 | `tools`                | string  | —              | Comma-separated tool names                                                                        |
@@ -926,7 +951,7 @@ Compare definitions against the reference below and verify them with
 | `name`        | string  | Optional explicit agent name used in `agent: "my-agent"`; defaults to the filename stem and must match it in role packs                                                                                                                                                                                            |
 | `description` | string  | Shown in `subagents_list` output                                                                                                                                                                                                                                            |
 | `model`       | string  | Optional exact authenticated Pi model default or ordered comma-separated fallback list; omit to use per-agent config, global config, then the parent                                                                                                                       |
-| `thinking`    | string  | Optional Pi thinking default (`off` through `max`); omit to inherit the parent                                                                                                                                   |
+| `thinking`    | string  | Optional Pi thinking default (`off` through `max`); omit to use per-agent config, then the parent level                                                                                                                                   |
 | `system-prompt` | string | `append` passes the agent body through Pi's appended system prompt; `replace` replaces Pi's default system prompt. Without this field, the body is included in the task wrapper                                                                                                                                                                                                                                 |
 | `tools`       | string  | One non-empty inline comma-separated Pi `--tools` allowlist under the exact unquoted key `tools:`; may contain any registered built-in, extension, or custom tool name. Omit to leave unrestricted. YAML lists, containers, multiline values, quotes, comments, noncanonical keys, and duplicates are rejected. |
 | `skills`      | string  | Comma-separated installed skill names to auto-load. Use this plural form for new definitions; legacy project/global definitions using singular `skill` remain compatible. |
